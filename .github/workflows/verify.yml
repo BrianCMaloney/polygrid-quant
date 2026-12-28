@@ -1,0 +1,28 @@
+name: Verify CPU Determinism & Attention
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cpu-verify:
+    name: Linecount, CPU Math/Golden Hashes & Attention Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify <= 215 line discipline
+        run: make linecount
+
+      - name: Build and run GPU-free CPU tests & attention check
+        run: make test-cpu
+
+      - name: Check Python capture helper syntax
+        run: python3 -m py_compile tools/capture_gemma4_kv.py

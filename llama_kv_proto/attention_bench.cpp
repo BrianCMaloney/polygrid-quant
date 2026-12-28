@@ -92,8 +92,12 @@ void softmax_pv_head(const double* logits, const double* v_mat, size_t seq_len,
 
 int main(int argc, char** argv) {
   std::string kv_path = "../data/gemma4_kv_real.bin";
-  for (int i = 1; i + 1 < argc; ++i)
-    if (std::string(argv[i]) == "--kv") kv_path = argv[i + 1];
+  bool check_thresholds = false;
+  for (int i = 1; i < argc; ++i) {
+    const std::string arg(argv[i]);
+    if (arg == "--kv" && i + 1 < argc) kv_path = argv[++i];
+    else if (arg == "--check") check_thresholds = true;
+  }
 
   constexpr size_t HEADS = 8, SEQ = 1024, N = HEADS * SEQ * TOKEN_DIM;
   const double inv_sqrt_d = 1.0 / std::sqrt(static_cast<double>(TOKEN_DIM));
@@ -167,6 +171,29 @@ int main(int argc, char** argv) {
   for (const auto& r : rows) {
     std::printf("| `%s` | %6.4f | %17.6f | %13.6f | %15.2f | %16.1f | %15zu | %16.2f |\n",
                 r.name, r.bpw, r.kl_div, r.cos_sim, r.out_snr_db, r.mem_16k_mib, r.max_ctx_2g, r.lat_ms);
+  }
+  if (check_thresholds) {
+    if (!real_k || !real_v) {
+      std::fprintf(stderr, "FAIL: --check requires real K/V fixture at %s\n", kv_path.c_str());
+      return 1;
+    }
+    int matched = 0;
+    for (const auto& r : rows) {
+      const std::string nm(r.name);
+      if (nm == "poly_e8_int" || nm == "poly_e8_w32") {
+        if (r.cos_sim < 0.999 || r.kl_div > 0.0005) {
+          std::fprintf(stderr, "FAIL attention check on %s: cos_sim=%.6f kl=%.6f\n",
+                       r.name, r.cos_sim, r.kl_div);
+          return 1;
+        }
+        ++matched;
+      }
+    }
+    if (matched != 2) {
+      std::fprintf(stderr, "FAIL: missing poly_e8_int or poly_e8_w32 row\n");
+      return 1;
+    }
+    std::printf("[PASS] Attention check: poly_e8_int & poly_e8_w32 CosSim >= 0.999 and Avg KL <= 0.0005\n");
   }
   return 0;
 }

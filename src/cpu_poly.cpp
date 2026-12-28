@@ -119,7 +119,7 @@ inline void wht64_inv_fp64(double v[64]) {
 }  // namespace
 
 bool cpu_dotprod_enabled() {
-#if defined(__ARM_FEATURE_DOTPROD)
+#if PQ_USE_NEON_DOTPROD
   return true;
 #else
   return false;

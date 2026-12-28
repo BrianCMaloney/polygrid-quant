@@ -1,11 +1,13 @@
 # PolyGrid (`polygrid-quant`)
 
+[![Verify CPU Determinism & Attention](https://github.com/BrianCMaloney/polygrid-quant/actions/workflows/verify.yml/badge.svg)](https://github.com/BrianCMaloney/polygrid-quant/actions/workflows/verify.yml)
+
 Zero-dependency C++17 / CUDA benchmark comparing **codebook-free, pure-integer online KV-cache quantization** across both **64-element** (`poly_d4_int`, `poly_e8_int`) and **32-element** (`poly_d4_w32`, `poly_e8_w32`) pure-integer WHT blocks against `scalar_q4_0` (32-element baseline) and `iq2_xs_ref` (E8 codebook LUT reference) on NVIDIA Jetson Orin Nano Super (ARM64 Cortex-A78AE NEON + CUDA Ampere `sm_87`).
 
 - **Zero lookup tables in hot loops:** `poly_d4_*` and `poly_e8_*` use pure-integer 64-pt (`WHT64 >> 3`) and 32-pt (`WHT32 >> 2` key, `WHT32 >> 3` query) butterflies followed by branchless $D_4$ even-sum parity snapping or Conway-Sloane dual-coset $E_8$ lattice snapping.
 - **Exact dyadic WHT32 (zero `sqrt(2)` in hot loops):** Since $H_{32} H_{32}^T = 32 I$ and $4 \times 8 = 32$, key quantization shifts by `>> 2` (`/ 4`) and query pre-rotation shifts by `>> 3` (`/ 8`), giving $\langle \text{WHT}_{32}(q)/8, \text{WHT}_{32}(k)/4 \rangle = \langle q, k \rangle$ identically in pure integer arithmetic (`vdotq_s32` + `__dp4a`).
 - **Bit-exact cross-device determinism:** All **24/24** `(dataset x contender)` 64-bit FNV-1a hashes of packed buffers and dot-product score vectors match bit-for-bit across ARM64 CPU and CUDA `sm_87`.
-- **Zero bloat & self-contained builds:** Every `.hpp`, `.cpp`, `.cu`, and helper script is strictly $\le 215$ lines (`2,518` lines across 17 C++/CUDA files). Missing local fixtures fall back cleanly to deterministic synthetic vectors.
+- **Zero bloat & self-contained builds:** Every `.hpp`, `.cpp`, `.cu`, helper script, and CI workflow file is strictly $\le 215$ lines (`make linecount`). Missing local GGUF fixtures fall back cleanly to deterministic synthetic vectors.
 
 ---
 
@@ -15,7 +17,10 @@ Requires only `g++` (C++17) and the CUDA Toolkit (`nvcc`). Automatically enables
 
 ```bash
 cd polygrid-quant
-make clean && make linecount && make test && make bench
+make clean && make linecount && make test-cpu && make test && make bench
+
+# GPU-free x86_64 / ARM64 CI check (g++ C++17 only, no CUDA required)
+make linecount && make test-cpu
 ```
 
 Optional local model weights & fixture recapture:
@@ -112,7 +117,11 @@ Reference KV geometry: `65,536` elements/token (32 layers × 8 KV heads × 128d 
 
 ```text
 polygrid-quant/
+├── .github/workflows/
+│   └── verify.yml           # GPU-free CI: linecount, CPU golden hashes, attention check
 ├── data/gemma4_kv_real.bin  # Captured Gemma-4 E4B SWA FP16 K/V slice (524,288 K + 524,288 V)
+├── llama_kv_proto/
+│   └── attention_bench.cpp  # End-to-end Q*K^T -> softmax -> P*V KL/CosSim evaluator
 ├── include/
 │   ├── quant_types.hpp      # Pure-integer FP16 unpack/pack, block structs (<= 3.5 bpw), FNV-1a
 │   ├── quant_math.hpp       # Zero-LUT WHT64/WHT32, branchless D4/E8 lattice snapping
@@ -131,6 +140,7 @@ polygrid-quant/
 │   ├── gpu_runner.cu        # CUDA device buffer lifecycle, event timing, and host readback
 │   ├── test_math.cpp        # Unit tests: FP16, WHT64, WHT32 Parseval, D4 brute-force, E8 pack
 │   ├── test_determinism.cpp # 24/24 CPU=GPU FNV-1a verification (6 contenders x 4 datasets)
+│   ├── test_cpu.cpp         # GPU-free CPU math + 18/18 sm_87 golden-hash CI harness
 │   └── bench_runner.cpp     # 4-dataset x 6-contender harness emitting live Markdown tables
 ├── tools/capture_gemma4_kv.py
 ├── Makefile
