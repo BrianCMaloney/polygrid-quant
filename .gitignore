@@ -1,6 +1,8 @@
 # Build outputs
 build/
 bin/
+llama_kv_proto/bin/
+llama_kv_proto/build/
 *.o
 *.obj
 *.a
